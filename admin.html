@@ -2002,18 +2002,16 @@ async function loadOverview(){
     var[r1,r2,r3]=await Promise.all([
       supabase.from('vouchers').select('code,plan_id,used_at,sold_by').eq('is_used',true).gte('used_at',todayTs).order('used_at',{ascending:false}),
       supabase.from('vouchers').select('plan_id,used_at').eq('is_used',true),
-      supabase.from('vouchers').select('plan_id').eq('is_used',false)
+       getStockByPlan()
     ]);
     var todaySales=r1.data||[];
     var allUsed=r2.data||[];
-    var allUnused=r3.data||[];
+        var stock=r3;
     var todayRevenue=todaySales.reduce(function(s,v){return s+getPlanPrice(v.plan_id);},0);
     var onlineCount=todaySales.filter(function(v){return v.sold_by!=='cash';}).length;
     var cashCount=todaySales.filter(function(v){return v.sold_by==='cash';}).length;
     var activeCount=allUsed.filter(function(v){return isActive(v.used_at,v.plan_id);}).length;
-    var stock={};
-    Object.keys(PLANS).forEach(function(id){stock[id]=0;});
-    allUnused.forEach(function(v){if(stock[v.plan_id]!==undefined)stock[v.plan_id]++;});
+ 
     var lowStockCount=Object.values(stock).filter(function(n){return n<=LOW_STOCK;}).length;
 
     document.getElementById('summaryGrid').innerHTML=
@@ -2487,9 +2485,7 @@ async function buyPlanPlaceholder(id){
   document.getElementById('buyPlanGrid').innerHTML='<div class="spinner"></div>';
   openModal('buyPlanModal');
 
-  var{data:unused}=await supabase.from('vouchers').select('plan_id').eq('is_used',false);
-  var stock={};Object.keys(PLANS).forEach(function(pid){stock[pid]=0;});
-  (unused||[]).forEach(function(v){if(stock[v.plan_id]!==undefined)stock[v.plan_id]++;});
+  var stock=await getStockByPlan();
 
   document.getElementById('buyPlanGrid').innerHTML=Object.keys(PLANS).map(function(pid){
     var p=PLANS[pid];var n=stock[pid];var disabled=n===0?'disabled':'';
@@ -2851,10 +2847,16 @@ function renderRenewalList(){
   }).join('');
 }
 
+async function getStockByPlan(){
+  var stock={};
+  await Promise.all(Object.keys(PLANS).map(async function(id){
+    var r=await supabase.from('vouchers').select('id',{count:'exact',head:true}).eq('plan_id',id).eq('is_used',false);
+    stock[id]=r.count||0;
+  }));
+  return stock;
+}
 async function loadCashSalePlans(){
-  var{data:unused}=await supabase.from('vouchers').select('plan_id').eq('is_used',false);
-  var stock={};Object.keys(PLANS).forEach(function(id){stock[id]=0;});
-  (unused||[]).forEach(function(v){if(stock[v.plan_id]!==undefined)stock[v.plan_id]++;});
+  var stock=await getStockByPlan();
   document.getElementById('planGrid').innerHTML=Object.keys(PLANS).map(function(id){
     var p=PLANS[id];var n=stock[id];var disabled=n===0?'disabled':'';
     return'<div class="plan-card '+disabled+'" onclick="selectCashPlan(\''+id+'\')" tabindex="0" role="button">'+
